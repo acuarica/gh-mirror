@@ -3,74 +3,67 @@
 set -o pipefail
 
 INFO="\e[1;36m[INFO]\e[0m"
-ERR="\e[1;31m[ERR]\e[0m"
+TICK="\e[1;32m✔︎\e[0m"
 
-CHECK="\e[1;32m✔︎\e[0m"
-CROSS="\e[1;31m✗\e[0m"
+bail() {
+	printf "\e[1;31m[ERR] $1 ✗\e[0m\n"
+	exit $2
+}
 
 if [[ -z "$GITEA" ]]; then
-	printf "$ERR \$GITEA instance not specified $CROSS\n"
-	exit 2
+	bail "\$GITEA instance not specified" 2
 fi
 
 if [[ -z "$TOKEN" ]]; then
-	printf "$ERR \$TOKEN to authorize user not specified $CROSS\n"
-	exit 2
+	bail "\$TOKEN to authorize Gitea user not specified" 2
 fi
 
 if [[ -z "$PAT" ]]; then
-	printf "$ERR \$PAT to grant read-only access to GitHub repos not specified $CROSS\n"
-	exit 2
+	bail "\$PAT granting read-only access to GitHub repos not specified" 2
 fi
 
+set -u
 
 printf "$INFO Getting user info at Gitea instance %s: " $GITEA
-USER=$(curl --no-progress-meter http://$GITEA/api/v1/user --header "Authorization: token $TOKEN")
-if [ "$?" -ne 0 ]; then
-	echo "could not find authenticated user"
-	exit 3
+USER_RESP=$(curl --no-progress-meter --fail http://$GITEA/api/v1/user --header "Authorization: token $TOKEN")
+if [ $? -ne 0 ]; then
+	bail "Could not find authenticated user" 3
 fi
-USERID="$(jq --raw-output '.id' <<< $USER)"
-LOGIN="$(jq --raw-output '.login' <<< $USER)"
-printf "\e[1;34m%s (uid %s)\e[0m $CHECK\n" $LOGIN $USERID
+USERID="$(jq --raw-output '.id' <<< $USER_RESP)"
+printf "\e[1;34m%s (uid %s)\e[0m $TICK\n" "$(jq --raw-output '.login' <<< $USER_RESP)" $USERID
 
 printf "$INFO Gitea's migrated repositories: "
-MIRROR_LIST=$(curl --no-progress-meter "http://$GITEA/api/v1/repos/search?limit=100" --header "Authorization: token $TOKEN")
-if [ "$?" -ne 0 ]; then
-	echo "Could not find mirror list"
-	exit 4
+MIRRORS_RESP=$(curl --no-progress-meter --fail "http://$GITEA/api/v1/repos/search?limit=100" --header "Authorization: token $TOKEN")
+if [ $? -ne 0 ]; then
+	bail "Could not find mirror list" 4
 fi
-MIRROR_NAMES=$(jq --raw-output '.data[].name' <<< $MIRROR_LIST)
-MIRRORS=$(jq --raw-output '"https://github.com/acuarica/\(.data[].name).git"' <<< $MIRROR_LIST)
-printf "\e[1;35m%s repos\e[0m $CHECK \e[2m%s\e[0m\n" $(wc -w <<< $MIRROR_NAMES) "$(cat <<< $MIRROR_NAMES)"
+MIRROR_NAMES=$(jq --raw-output '.data[].name' <<< $MIRRORS_RESP)
+printf "\e[1;35m%s repos\e[0m $TICK \e[2m%s\e[0m\n" $(wc -w <<< $MIRROR_NAMES) "$(cat <<< $MIRROR_NAMES)"
 
 printf "$INFO Fetching GitHub's repository list... "
-REPO_LIST=$(curl --no-progress-meter \
+REPO_RESP=$(curl --no-progress-meter --fail \
 		--header "Accept: application/vnd.github+json" \
 		--header "Authorization: Bearer $PAT" \
 		--header "X-GitHub-Api-Version: 2026-03-10" \
 		"https://api.github.com/user/repos?affiliation=owner&per_page=100")
-if [ "$?" -ne 0 ]; then
-	echo "Could not find repo list"
-	exit 5
+if [ $? -ne 0 ]; then
+	bail "Could not find repo list" 5
 fi
-REPOS=$(jq --raw-output '.[].html_url' <<< $REPO_LIST)
-printf "\e[1;35m%s repos\e[0m $CHECK\n" $(wc -w <<< $REPOS)
+REPOS=$(jq --raw-output '.[].html_url' <<< $REPO_RESP)
+printf "\e[1;35m%s repos\e[0m $TICK\n" $(wc -w <<< $REPOS)
 
 printf "$INFO Fetching GitHub's gist list... "
-GIST_LIST=$(curl --no-progress-meter \
+GIST_RESP=$(curl --no-progress-meter --fail \
 		--header "Accept: application/vnd.github+json" \
 		--header "Authorization: Bearer $PAT" \
 		--header "X-GitHub-Api-Version: 2026-03-10" \
 		"https://api.github.com/gists")
-if [ "$?" -ne 0 ]; then
-	echo "Could not find gist list"
-	exit 6
+if [ $? -ne 0 ]; then
+	bail "Could not find gist list" 6
 fi
-GISTS=$(jq --raw-output '.[].html_url' <<< $GIST_LIST)
-printf "\e[1;35m%s gists\e[0m $CHECK\n" $(wc -w <<< $GISTS)
+GISTS=$(jq --raw-output '.[].html_url' <<< $GIST_RESP)
+printf "\e[1;35m%s gists\e[0m $TICK\n" $(wc -w <<< $GISTS)
 
-GITS="$REPOS $GISTS"
 
 mirror_repo() {
 	local clone_url="$1"
@@ -83,13 +76,24 @@ mirror_repo() {
 	echo "repo migrated"
 }
 
-for repo in $GITS
-do
-    printf "\360\237\223\246 %s: " "$repo"
-	if [[ $MIRRORS =~ "$repo.git" ]]; then
-        printf "\e[2mmirror already migrated\e[0m $CHECK\n"
-	else
-        printf "not migrated, creating mirror... "
-		mirror_repo $repo
-	fi
-done
+check_repos() {
+	local icon="$1"
+	local label="$2"
+	local repos="$3"
+	local mirrors="$4"
+
+	printf "$INFO Checking $label...\n"
+	for repo in $repos
+	do
+		printf "  $icon $repo: "
+		if [[ $mirrors =~ "$repo.git" ]]; then
+			printf "\e[2mmirror already migrated\e[0m $TICK\n"
+		else
+			printf "not migrated, creating mirror... "
+			mirror_repo $repo
+		fi
+	done
+}
+
+check_repos "📦" "repos" "$REPOS" "$(jq --raw-output '"https://github.com/acuarica/\(.data[].name).git"' <<< $MIRRORS_RESP)"
+check_repos "📄" "gists" "$GISTS" "$(jq --raw-output '"https://gist.github.com/acuarica/\(.data[].name).git"' <<< $MIRRORS_RESP)"

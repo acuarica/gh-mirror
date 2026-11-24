@@ -25,20 +25,32 @@ fi
 set -u
 
 printf "$INFO Getting user info at Gitea instance %s: " $GITEA
-USER_RESP=$(curl --no-progress-meter --fail http://$GITEA/api/v1/user --header "Authorization: token $TOKEN")
+GITEA_USER_RESP=$(curl --no-progress-meter --fail http://$GITEA/api/v1/user --header "Authorization: token $TOKEN")
 if [ $? -ne 0 ]; then
 	bail "Could not find authenticated user" 3
 fi
-USERID="$(jq --raw-output '.id' <<< $USER_RESP)"
-printf "\e[1;34m%s (uid %s)\e[0m $TICK\n" "$(jq --raw-output '.login' <<< $USER_RESP)" $USERID
+GITEA_UID="$(jq --raw-output '.id' <<< $GITEA_USER_RESP)"
+printf "\e[1;34m%s (uid %s)\e[0m $TICK\n" "$(jq --raw-output '.login' <<< $GITEA_USER_RESP)" $GITEA_UID
 
 printf "$INFO Gitea's migrated repositories: "
 MIRRORS_RESP=$(curl --no-progress-meter --fail "http://$GITEA/api/v1/repos/search?limit=100" --header "Authorization: token $TOKEN")
 if [ $? -ne 0 ]; then
-	bail "Could not find mirror list" 4
+	bail "Could not find mirror list" 3
 fi
 MIRROR_NAMES=$(jq --raw-output '.data[].name' <<< $MIRRORS_RESP)
 printf "\e[1;35m%s repos\e[0m $TICK \e[2m%s\e[0m\n" $(wc -w <<< $MIRROR_NAMES) "$(cat <<< $MIRROR_NAMES)"
+
+printf "$INFO Fetching GitHub's authenticated user... "
+GH_USER_RESP=$(curl --no-progress-meter --fail \
+		--header "Accept: application/vnd.github+json" \
+		--header "Authorization: Bearer $PAT" \
+		--header "X-GitHub-Api-Version: 2026-03-10" \
+		  https://api.github.com/user)
+if [ $? -ne 0 ]; then
+	bail "Could not find GitHub authenticated user" 4
+fi
+GH_LOGIN=$(jq --raw-output '.login' <<< $GH_USER_RESP)
+printf "\e[1;34m%s (%s)\e[0m $TICK\n" $GH_LOGIN "$(jq --raw-output '.name' <<< $GH_USER_RESP)"
 
 printf "$INFO Fetching GitHub's repository list... "
 REPO_RESP=$(curl --no-progress-meter --fail \
@@ -47,7 +59,7 @@ REPO_RESP=$(curl --no-progress-meter --fail \
 		--header "X-GitHub-Api-Version: 2026-03-10" \
 		"https://api.github.com/user/repos?affiliation=owner&per_page=100")
 if [ $? -ne 0 ]; then
-	bail "Could not find repo list" 5
+	bail "Could not find repo list" 4
 fi
 REPOS=$(jq --raw-output '.[].html_url' <<< $REPO_RESP)
 printf "\e[1;35m%s repos\e[0m $TICK\n" $(wc -w <<< $REPOS)
@@ -59,7 +71,7 @@ GIST_RESP=$(curl --no-progress-meter --fail \
 		--header "X-GitHub-Api-Version: 2026-03-10" \
 		"https://api.github.com/gists")
 if [ $? -ne 0 ]; then
-	bail "Could not find gist list" 6
+	bail "Could not find gist list" 4
 fi
 GISTS=$(jq --raw-output '.[].html_url' <<< $GIST_RESP)
 printf "\e[1;35m%s gists\e[0m $TICK\n" $(wc -w <<< $GISTS)
@@ -72,7 +84,7 @@ mirror_repo() {
   --url http://$GITEA/api/v1/repos/migrate \
   --header "Authorization: token $TOKEN" \
   --header 'Content-Type: application/json' \
-  --data '{ "auth_password": "'$PAT'", "auth_username": "acuarica", "clone_addr": "'$clone_url'.git", "issues": true, "labels": true, "milestones": true, "mirror": true, "private": true, "pull_requests": true, "releases": true, "repo_name": "'$repo_name'", "service": "git", "uid": '$USERID', "wiki": true }'
+  --data '{ "auth_password": "'$PAT'", "auth_username": "'$GH_LOGIN'", "clone_addr": "'$clone_url'.git", "issues": true, "labels": true, "milestones": true, "mirror": true, "private": true, "pull_requests": true, "releases": true, "repo_name": "'$repo_name'", "service": "git", "uid": '$GITEA_UID', "wiki": true }'
 	echo "repo migrated"
 }
 

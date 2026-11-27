@@ -2,6 +2,9 @@
 
 set -o pipefail
 
+# ANSI color codes with examples
+# https://gist.github.com/JBlond/2fea43a3049b38287e5e9cefc87b2124
+
 INFO="\e[1;36m[INFO]\e[0m"
 TICK="\e[1;32m✔︎\e[0m"
 
@@ -24,7 +27,7 @@ fi
 
 set -u
 
-printf "$INFO Getting user info at Gitea instance %s: " $GITEA
+printf "$INFO Getting user info at Gitea instance \e[0;33m%s\e[0m: " $GITEA
 GITEA_USER_RESP=$(curl --no-progress-meter --fail http://$GITEA/api/v1/user --header "Authorization: token $TOKEN")
 if [ $? -ne 0 ]; then
 	bail "Could not find authenticated user" 3

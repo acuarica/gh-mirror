@@ -32,8 +32,9 @@ GITEA_USER_RESP=$(curl --no-progress-meter --fail http://$GITEA/api/v1/user --he
 if [ $? -ne 0 ]; then
 	bail "Could not find authenticated user" 3
 fi
+GITEA_USER="$(jq --raw-output '.login' <<< $GITEA_USER_RESP)"
 GITEA_UID="$(jq --raw-output '.id' <<< $GITEA_USER_RESP)"
-printf "\e[1;34m%s (uid %s)\e[0m $TICK\n" "$(jq --raw-output '.login' <<< $GITEA_USER_RESP)" $GITEA_UID
+printf "\e[1;34m%s (uid %s)\e[0m $TICK\n" $GITEA_USER $GITEA_UID
 
 printf "$INFO Gitea's migrated repositories: "
 MIRRORS_RESP=$(curl --no-progress-meter --fail "http://$GITEA/api/v1/repos/search?limit=100" --header "Authorization: token $TOKEN")
@@ -84,11 +85,20 @@ mirror_repo() {
 	local clone_url="$1"
 	local repo_name="$(basename $clone_url)"
 	curl --request POST \
-  --url http://$GITEA/api/v1/repos/migrate \
-  --header "Authorization: token $TOKEN" \
-  --header 'Content-Type: application/json' \
-  --data '{ "auth_password": "'$PAT'", "auth_username": "'$GH_LOGIN'", "clone_addr": "'$clone_url'.git", "issues": true, "labels": true, "milestones": true, "mirror": true, "private": true, "pull_requests": true, "releases": true, "repo_name": "'$repo_name'", "service": "git", "uid": '$GITEA_UID', "wiki": true }'
+		--url http://$GITEA/api/v1/repos/migrate \
+		--header "Authorization: token $TOKEN" \
+		--header 'Content-Type: application/json' \
+		--data '{ "auth_password": "'$PAT'", "auth_username": "'$GH_LOGIN'", "clone_addr": "'$clone_url'.git", "issues": true, "labels": true, "milestones": true, "mirror": true, "private": true, "pull_requests": true, "releases": true, "repo_name": "'$repo_name'", "service": "git", "uid": '$GITEA_UID', "wiki": true }'
 	echo "repo migrated"
+}
+
+trim_msg() {
+	local message="$1"
+	if (( ${#message} > 50 )); then
+		printf "%s[..]" "${message:0:45}"
+	else
+		printf "%s" "$message"
+	fi
 }
 
 check_repos() {
@@ -102,7 +112,18 @@ check_repos() {
 	do
 		printf "  $icon $repo: "
 		if [[ $mirrors =~ "$repo.git" ]]; then
-			printf "\e[2mmirror already migrated\e[0m $TICK\n"
+			printf "\e[0;32mmirror migrated\e[0m "
+			local repo_name="$(basename $repo)"
+			local commit_resp=$(curl --no-progress-meter --fail --request GET \
+				--url "http://$GITEA/api/v1/repos/$GITEA_USER/$repo_name/commits?limit=1" \
+				--header "Authorization: token $TOKEN")
+			if [ $? -ne 0 ]; then
+				bail "Could not retrieve commit for existing repo $repo" 5
+			fi
+			local commit_sha=$(jq --raw-output '.[0].sha' <<< $commit_resp)
+			local commit_message=$(jq --raw-output '.[0].commit.message' <<< $commit_resp | head --lines 1)
+			local trimmed_message=$(trim_msg "$commit_message")
+			printf "\e[2m%s %s\e[0m $TICK\n" "${commit_sha:0:7}" "$trimmed_message"
 		else
 			printf "not migrated, creating mirror... "
 			mirror_repo $repo

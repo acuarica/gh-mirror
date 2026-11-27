@@ -84,24 +84,35 @@ Adjust the parameters according to your preferences and configuration.
 
 ## Install and Setup Gitea
 
-Install Gitea
+### Install Gitea
 
 ```
 pkg install gitea
 ```
 
-Start Gitea as a service https://wiki.termux.com/wiki/Termux-services.
+### Start Gitea as a service
 
-```sh
-#!/data/data/com.termux/files/usr/bin/sh
-
-export SSL_CERT_FILE=$PREFIX/etc/tls/cacert.pem
-
-exec gitea web 2>&1
-```
+This uses https://wiki.termux.com/wiki/Termux-services to manage services.
+Create the directory for the Gitea service and its logger.
 
 ```sh
 mkdir -p $PREFIX/var/service/gitea/log
+```
+
+Create the start up script.
+
+```sh
+cat << EOF > $PREFIX/var/service/gitea/run
+#!/data/data/com.termux/files/usr/bin/sh
+
+#export SSL_CERT_FILE=$PREFIX/etc/tls/cacert.pem
+exec gitea web 2>&1
+EOF
+```
+
+And create its logger.
+
+```sh
 ln -sf $PREFIX/share/termux-services/svlogger $PREFIX/var/service/gitea/log/run
 ```
 

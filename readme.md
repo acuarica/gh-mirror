@@ -106,7 +106,6 @@ Create the start up script and set it as executable.
 cat << EOF > $PREFIX/var/service/gitea/run
 #!/data/data/com.termux/files/usr/bin/sh
 
-#export SSL_CERT_FILE=$PREFIX/etc/tls/cacert.pem
 exec gitea web 2>&1
 EOF
 ```
@@ -131,7 +130,7 @@ Visit `http://<device-ip>:3000` and follow the instructions to setup your Gitea 
 
 ### Logs
 
-Logs from standard output of the gitea process
+Logs from standard output of the Gitea process
 
 ```sh
 cat $PREFIX/var/log/sv/gitea/current
@@ -145,15 +144,25 @@ cat $PREFIX/bin/log/gitea.log
 
 ### Certificates
 
-https://curl.se/docs/sslcerts.html
+On older versions of Gitea/Android/Termux there is an issue with certificates when importing GitHub repos.
 
 ```json
 {"message":"Get https://api.github.com/repos/acuarica/work: x509: certificate signed by unknown authority","url":"http://localhost:3000/api/swagger"}
 ```
 
+Update your certificates
+
 ```sh
 curl --output $PREFIX/etc/tls/cacert.pem https://curl.se/ca/cacert.pem
 ```
+
+and add the following line before `exec` in `$PREFIX/var/service/gitea/run`
+
+```sh
+export SSL_CERT_FILE=/data/data/com.termux/files/usr/etc/tls/cacert.pem
+```
+
+More information on certificates can be found here https://curl.se/docs/sslcerts.html.
 
 ### Increase pagination max limit
 
@@ -166,8 +175,19 @@ Append the following to `$PREFIX/bin/custom/conf/app.ini`
 MAX_RESPONSE_ITEMS = 100
 ```
 
-Restart the Gitea instance so the change takes effect.
+Restart the Gitea instance so your changes take effect.
 
 ```sh
 sv restart gitea
 ```
+
+
+## Mirror GitHub Repositories
+
+### Create an Access Token on Gitea
+
+Ensure it has sufficient permissions to create repositories.
+
+- **repository** Read and Write
+- **user** Read
+

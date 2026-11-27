@@ -1,16 +1,88 @@
-## Gitea/Termux
+# mirror
 
+Mirror GitHub repositories into a Gitea instance running on Termux.
 Setup Gitea https://about.gitea.com/ instance to mirror GitHub repositories.
 
-Get Termux https://github.com/termux/termux-app/releases.
 
-### SSH Setup
+## Install Termux
+
+Get the Termux APK corresponding to your device from https://github.com/termux/termux-app/releases.
+
+> [!TIP]
+> Ensure you install a debug release,
+> so you can execute `run-as` to install `openssh` and setup `authorized_keys` (see below).
+
+```console
+$ adb install termux-app_v0.119.0-beta.3+apt-android-7-github-debug_arm64-v8a.apk
+Performing Streamed Install
+Success
+```
+
+Start Termux from the device itself.
+In addition to start a Termux session,
+this will also finishing up installing bootstrap packages.
+
+
+## Install and Setup OpenSSH access
+
+Visit https://wiki.termux.com/wiki/Remote_Access#SSH to find more information about SSH on Termux.
+Start a new Termux shell from ADB and run the following commands
+
+```console
+$ adb shell run-as com.termux
+> source /data/data/com.termux/files/usr/etc/termux/termux.env
+> pkg update
+> pkg install openssh
+```
+
+> [!NOTE]
+> The `> ` shown above is just to indicate that you need to input the mentioned command.
+> The shell running by default is `/bin/sh`, which does not display any prompt.
+
+**Setup `authorized_keys`.**
+
+Instead of using `passwd` to set up temporary password,
+we can edit the `authorized_keys` directly.
+
+Get your SSH public key, for example `~/.ssh/id_ed25519.pub`.
+Append your public key to `authorized_keys` and start `sshd`.
 
 ```sh
+> echo "<your ssh key.pub>" >> /data/data/com.termux/files/home/.ssh/authorized_keys
+> sshd
+```
+
+Now you can access your device through SSH.
+
+### Setup `sshd` as a service
+
+You can also enable `sshd` to autostart when Termux starts.
+Run the following
+
+```sh
+pkg install termux-services
 sv-enable sshd
 ```
 
-### Gitea Setup
+This uses https://wiki.termux.com/wiki/Termux-services to manage services in Termux.
+
+### Include SSH host to easy access
+
+Once you have the IP of the device running on your network,
+you can setup a host in `~/.ssh/config` to avoid repeting the connection IP and port.
+For example
+
+```
+Host a50
+  HostName 192.168.1.154
+  User u0_a256
+  Port 8022
+```
+
+Adjust the parameters according to your preferences and configuration.
+
+
+## Install and Setup Gitea
 
 Install Gitea
 
@@ -18,7 +90,7 @@ Install Gitea
 pkg install gitea
 ```
 
-Start Gitea as a service https://wiki.termux.com/wiki/Termux-services
+Start Gitea as a service https://wiki.termux.com/wiki/Termux-services.
 
 ```sh
 #!/data/data/com.termux/files/usr/bin/sh
@@ -40,7 +112,9 @@ cat $PREFIX/var/log/sv/gitea/current
 ```sh
 cat $PREFIX/bin/log/gitea.log
 ```
+
 ### Certificates
+
 https://curl.se/docs/sslcerts.html
 
 ```json
@@ -52,6 +126,7 @@ curl --output $PREFIX/etc/tls/cacert.pem https://curl.se/ca/cacert.pem
 ```
 
 ### Increase pagination max limit
+
 Append the following to `$PREFIX/bin/custom/conf/app.ini`
 
 ```toml
@@ -61,4 +136,8 @@ Append the following to `$PREFIX/bin/custom/conf/app.ini`
 MAX_RESPONSE_ITEMS = 100
 ```
 
-$ sv restart gitea
+Restart the Gitea instance so the change takes effect.
+
+```sh
+sv restart gitea
+```

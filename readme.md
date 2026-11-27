@@ -93,13 +93,14 @@ pkg install gitea
 ### Start Gitea as a service
 
 This uses https://wiki.termux.com/wiki/Termux-services to manage services.
+
 Create the directory for the Gitea service and its logger.
 
 ```sh
 mkdir -p $PREFIX/var/service/gitea/log
 ```
 
-Create the start up script.
+Create the start up script and set it as executable.
 
 ```sh
 cat << EOF > $PREFIX/var/service/gitea/run
@@ -110,15 +111,33 @@ exec gitea web 2>&1
 EOF
 ```
 
+```sh
+chmod +x $PREFIX/var/service/gitea/run
+```
+
 And create its logger.
 
 ```sh
 ln -sf $PREFIX/share/termux-services/svlogger $PREFIX/var/service/gitea/log/run
 ```
 
+Start Gitea as service.
+
+```sh
+sv start gitea
+```
+
+Visit `http://<device-ip>:3000` and follow the instructions to setup your Gitea instance.
+
+### Logs
+
+Logs from standard output of the gitea process
+
 ```sh
 cat $PREFIX/var/log/sv/gitea/current
 ```
+
+Gitea logs
 
 ```sh
 cat $PREFIX/bin/log/gitea.log

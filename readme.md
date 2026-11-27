@@ -128,6 +128,8 @@ sv start gitea
 
 Visit `http://<device-ip>:3000` and follow the instructions to setup your Gitea instance.
 
+See https://docs.gitea.com/administration/https-setup/ for more information on how to enable `https` with a self-certificate.
+
 ### Logs
 
 Logs from standard output of the Gitea process

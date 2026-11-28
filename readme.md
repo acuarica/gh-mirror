@@ -191,3 +191,20 @@ Ensure it has sufficient permissions to create repositories.
 - **repository** Read and Write
 - **user** Read
 
+### Schedule Mirroring
+
+If you want to use `ts` to prepend a timestamp into output log,
+install its package with
+
+```sh
+pkg install moreutils
+```
+
+You can use the following cron entry to schedule mirroring.
+It assumes this repo is cloned into `$HOME/gh-mirror`.
+
+```crontab
+HOME=/data/data/com.termux/files/home
+
+20 15 * * * . $HOME/gh-mirror.env >> $HOME/gh-mirror.log; $HOME/gh-mirror/mirror.sh | ts "[\%Y-\%m-\%d \%H:\%M:\%S]" >> $HOME/gh-mirror.log 2>&1
+```

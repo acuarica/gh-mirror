@@ -13,6 +13,19 @@ bail() {
 	exit $2
 }
 
+
+CURL_VERSION=$(curl --version)
+if [ $? -ne 0 ]; then
+	bail "curl program not found" 1
+fi
+printf "$INFO \e[0;34m%s\e[0m\n" "$(head --lines 1 <<< "$CURL_VERSION")"
+
+JQ_VERSION=$(jq --version)
+if [ $? -ne 0 ]; then
+	bail "jq program not found" 1
+fi
+printf "$INFO \e[0;34m%s\e[0m\n" "$JQ_VERSION"
+
 if [[ -z "$GITEA" ]]; then
 	bail "\$GITEA instance not specified" 2
 fi
@@ -114,15 +127,44 @@ check_repos() {
 		printf "$icon $repo_name: "
 		if [[ $mirrors =~ "$repo.git" ]]; then
 			printf "\e[0;32mmirror migrated\e[0m "
-			local commit_resp=$(curl --no-progress-meter --fail --request GET \
-				--url "http://$GITEA/api/v1/repos/$GITEA_USER/$repo_name/commits?limit=1" \
+
+			#local repo_resp=$(curl --no-progress-meter --fail --request GET \
+			#	--url "http://$GITEA/api/v1/repos/$GITEA_USER/$repo_name" \
+			#	--header "Authorization: token $TOKEN")
+			#if [ $? -ne 0 ]; then
+			#	bail "Could not retrieve info for existing repo $repo" 5
+			#fi
+			#local default_branch=$(jq --raw-output '.default_branch' <<< $repo_resp)
+
+			local default_branch
+			default_branch=$(jq --raw-output --arg name "$repo_name" 'first(.data[] | select(.name == $name)) | .default_branch' <<< $MIRRORS_RESP)
+			if [ $? -ne 0 ]; then
+				bail "Error while trying to find default branch for existing Gitea repo $repo_name" 5
+			fi
+			if [[ -z "$default_branch" ]]; then
+				bail "Could not find default branch for existing Gitea repo $repo_name" 5
+			fi
+			printf "\e[2m(%s)\e[0m " "$default_branch"
+
+			local branch_resp=$(curl --no-progress-meter --fail --request GET \
+				--url "http://$GITEA/api/v1/repos/$GITEA_USER/$repo_name/branches/$default_branch" \
 				--header "Authorization: token $TOKEN")
 			if [ $? -ne 0 ]; then
-				bail "Could not retrieve commit for existing repo $repo" 5
+				bail "Could not retrieve default branch $default_branch for existing repo $repo" 5
 			fi
-			local commit_sha=$(jq --raw-output '.[0].sha' <<< $commit_resp)
-			local commit_message=$(jq --raw-output '.[0].commit.message' <<< $commit_resp | head --lines 1)
+			local commit_sha=$(jq --raw-output '.commit.id' <<< $branch_resp)
+			local commit_message=$(jq --raw-output '.commit.message' <<< $branch_resp | head --lines 1)
+
+			#local commit_resp=$(curl --no-progress-meter --fail --request GET \
+			#	--url "http://$GITEA/api/v1/repos/$GITEA_USER/$repo_name/commits?limit=1" \
+			#	--header "Authorization: token $TOKEN")
+			#if [ $? -ne 0 ]; then
+			#	bail "Could not retrieve commit for existing repo $repo" 5
+			#fi
+			#local commit_sha=$(jq --raw-output '.[0].sha' <<< $commit_resp)
+			#local commit_message=$(jq --raw-output '.[0].commit.message' <<< $commit_resp | head --lines 1)
 			local trimmed_message=$(trim_msg "$commit_message")
+
 			printf "\e[2m%s %s\e[0m $TICK\n" "${commit_sha:0:7}" "$trimmed_message"
 		else
 			printf "not migrated, creating mirror... "

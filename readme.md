@@ -201,7 +201,7 @@ pkg install moreutils
 ```
 
 You can use the following cron entry to schedule mirroring.
-It assumes this repo is cloned into `$HOME/gh-mirror`.
+It assumes this repo is cloned into `$HOME/gh-mirror` and credentials are exported from `$HOME/gh-mirror.env`.
 
 ```crontab
 HOME=/data/data/com.termux/files/home

@@ -36,7 +36,7 @@ GITEA_USER="$(jq --raw-output '.login' <<< $GITEA_USER_RESP)"
 GITEA_UID="$(jq --raw-output '.id' <<< $GITEA_USER_RESP)"
 printf "\e[1;34m%s (uid %s)\e[0m $TICK\n" $GITEA_USER $GITEA_UID
 
-printf "$INFO Gitea's migrated repositories: "
+printf "$INFO Gitea migrated repositories: "
 MIRRORS_RESP=$(curl --no-progress-meter --fail "http://$GITEA/api/v1/repos/search?limit=100" --header "Authorization: token $TOKEN")
 if [ $? -ne 0 ]; then
 	bail "Could not find mirror list" 3
@@ -44,7 +44,7 @@ fi
 MIRROR_NAMES=$(jq --raw-output '.data[].name' <<< $MIRRORS_RESP)
 printf "\e[1;35m%s repos\e[0m $TICK \e[2m%s\e[0m\n" $(wc -w <<< $MIRROR_NAMES) "$(echo $MIRROR_NAMES)"
 
-printf "$INFO Fetching GitHub's authenticated user... "
+printf "$INFO Fetching GitHub authenticated user... "
 GH_USER_RESP=$(curl --no-progress-meter --fail \
 		--header "Accept: application/vnd.github+json" \
 		--header "Authorization: Bearer $PAT" \
@@ -56,7 +56,7 @@ fi
 GH_LOGIN=$(jq --raw-output '.login' <<< $GH_USER_RESP)
 printf "\e[1;34m%s (%s)\e[0m $TICK\n" $GH_LOGIN "$(jq --raw-output '.name' <<< $GH_USER_RESP)"
 
-printf "$INFO Fetching GitHub's repository list... "
+printf "$INFO Fetching GitHub repos... "
 REPO_RESP=$(curl --no-progress-meter --fail \
 		--header "Accept: application/vnd.github+json" \
 		--header "Authorization: Bearer $PAT" \
@@ -68,7 +68,7 @@ fi
 REPOS=$(jq --raw-output '.[].html_url' <<< $REPO_RESP)
 printf "\e[1;35m%s repos\e[0m $TICK\n" $(wc -w <<< $REPOS)
 
-printf "$INFO Fetching GitHub's gist list... "
+printf "$INFO Fetching GitHub gists... "
 GIST_RESP=$(curl --no-progress-meter --fail \
 		--header "Accept: application/vnd.github+json" \
 		--header "Authorization: Bearer $PAT" \
@@ -107,13 +107,13 @@ check_repos() {
 	local repos="$3"
 	local mirrors="$4"
 
-	printf "$INFO Checking $label...\n"
+	printf "$INFO Checking GitHub $label...\n"
 	for repo in $repos
 	do
-		printf "  $icon $repo: "
+		local repo_name="$(basename $repo)"
+		printf "$icon $repo_name: "
 		if [[ $mirrors =~ "$repo.git" ]]; then
 			printf "\e[0;32mmirror migrated\e[0m "
-			local repo_name="$(basename $repo)"
 			local commit_resp=$(curl --no-progress-meter --fail --request GET \
 				--url "http://$GITEA/api/v1/repos/$GITEA_USER/$repo_name/commits?limit=1" \
 				--header "Authorization: token $TOKEN")

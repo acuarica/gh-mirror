@@ -42,7 +42,7 @@ if [ $? -ne 0 ]; then
 	bail "Could not find mirror list" 3
 fi
 MIRROR_NAMES=$(jq --raw-output '.data[].name' <<< $MIRRORS_RESP)
-printf "\e[1;35m%s repos\e[0m $TICK \e[2m%s\e[0m\n" $(wc -w <<< $MIRROR_NAMES) "$(cat <<< $MIRROR_NAMES)"
+printf "\e[1;35m%s repos\e[0m $TICK \e[2m%s\e[0m\n" $(wc -w <<< $MIRROR_NAMES) "$(echo $MIRROR_NAMES)"
 
 printf "$INFO Fetching GitHub's authenticated user... "
 GH_USER_RESP=$(curl --no-progress-meter --fail \

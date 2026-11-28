@@ -184,14 +184,49 @@ sv restart gitea
 
 ## Mirror GitHub Repositories
 
-### Create an Access Token on Gitea
+### Prerequisites
 
+Install script dependencies
+
+```sh
+pkg install jq
+```
+
+### Create Access Tokens
+
+Create an access token on your Gitea user.
 Ensure it has sufficient permissions to create repositories.
 
 - **repository** Read and Write
 - **user** Read
 
+Also create a suitable PAT on GitHub with access to read repositories and gists.
+
+Create an environment script and set with the above values.
+
+```sh
+export GITEA=localhost:3000
+export TOKEN=<your Gitea token>
+export PAT=<your GitHub PAT>
+```
+
+### Usage
+
+Source the environment script and run
+
+```sh
+./mirror.sh
+```
+
 ### Schedule Mirroring
+
+Clone the mirror script
+
+```sh
+git clone https://gist.github.com/0c72b4a7e3ada7273df53c1bc1ab6b28.git gh-mirror
+```
+
+Set up your Gitea and GitHub credentials in `$HOME/gh-mirror.env`.
 
 If you want to use `ts` to prepend a timestamp into output log,
 install its package with
@@ -201,7 +236,6 @@ pkg install moreutils
 ```
 
 You can use the following cron entry to schedule mirroring.
-It assumes this repo is cloned into `$HOME/gh-mirror` and credentials are exported from `$HOME/gh-mirror.env`.
 
 ```crontab
 HOME=/data/data/com.termux/files/home

@@ -66,7 +66,7 @@ sv-enable sshd
 
 This uses https://wiki.termux.com/wiki/Termux-services to manage services in Termux.
 
-### Include SSH host to easy access
+### Include SSH host for easy access
 
 Once you have the IP of the device running on your network,
 you can setup a host in `~/.ssh/config` to avoid repeting the connection IP and port.
@@ -128,8 +128,6 @@ sv start gitea
 
 Visit `http://<device-ip>:3000` and follow the instructions to setup your Gitea instance.
 
-See https://docs.gitea.com/administration/https-setup/ for more information on how to enable `https` with a self-certificate.
-
 ### Logs
 
 Logs from standard output of the Gitea process
@@ -144,7 +142,28 @@ Gitea logs
 cat $PREFIX/bin/log/gitea.log
 ```
 
-### Certificates
+### Use HTTPS
+
+Generate both a private key and the certificate.
+
+```sh
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+    -keyout key.pem -out cert.pem -sha256 -days 365 -nodes \
+    -subj "/CN=<IP>" \
+    -addext "subjectAltName=IP:<IP>"
+```
+
+View details of your certificate.
+
+```sh
+openssl x509 -noout -text -in cert.pem
+```
+
+Follow https://docs.gitea.com/administration/https-setup/#using-the-built-in-server to configure Gitea to use `https` with a self-signed certificate.
+
+Include `cert.pem` as a trusted certificate so browsers can display it as secure.
+
+### Outdated Certificates
 
 On older versions of Gitea/Android/Termux there is an issue with certificates when importing GitHub repos.
 

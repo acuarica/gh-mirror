@@ -105,7 +105,7 @@ MIRROR_NAMES=$(jq --raw-output '.data[].name' <<< $MIRRORS_RESP)
 printf "\e[1;35m%s repos\e[0m $TICK \e[2m%s\e[0m\n" $(wc -w <<< $MIRROR_NAMES) "$(echo $MIRROR_NAMES)"
 
 printf "$INFO Fetching GitHub authenticated user... "
-GH_USER_IN=$(github "user" | jq --raw-output '.login, .name') || bail "Could not retrieve GitHub authenticated user" $?
+GH_USER_IN=$(github "user" | jq --raw-output '"\(.login) \(.name)"') || bail "Could not retrieve GitHub authenticated user" $?
 read GH_LOGIN GH_NAME <<< $GH_USER_IN
 printf "\e[1;34m%s (%s)\e[0m $TICK\n" $GH_LOGIN "$GH_NAME"
 
@@ -149,7 +149,7 @@ check_repos() {
 				bail "Error while trying to find existing Gitea repo $repo_name" 5
 			fi
 
-			read repo_private repo_mirror repo_size branch_count default_branch mirror_interval <<< $(jq --raw-output '.private, .mirror, .size, .branch_count, .default_branch, .mirror_interval' <<< $repo_json)
+			read repo_private repo_mirror repo_size branch_count default_branch mirror_interval <<< $(jq --raw-output '"\(.private) \(.mirror) \(.size) \(.branch_count) \(.default_branch) \(.mirror_interval)"' <<< $repo_json)
 			if [ "$repo_private" = "true" ]; then
 				printf "\e[2m🔒\e[0m"
 			fi
@@ -162,7 +162,7 @@ check_repos() {
 
 			local branch_resp
 			branch_resp=$(gitea "repos/$GITEA_USER/$repo_name/branches/$default_branch") || bail "Could not retrieve default branch '$default_branch' for existing Gitea repo $repo_name" $?
-			read commit_sha commit_message <<< $(jq --raw-output  '.commit.id, .commit.message' <<< $branch_resp)
+			read commit_sha commit_message <<< $(jq --raw-output '"\(.commit.id) \(.commit.message)"' <<< $branch_resp)
 			local trimmed_message=$(trim_text "$commit_message")
 
 			printf "\e[2m%s %s\e[0m $TICK\n" "${commit_sha:0:7}" "$trimmed_message"

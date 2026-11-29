@@ -154,11 +154,21 @@ check_repos() {
 				printf "\e[2m🔒\e[0m"
 			fi
 			if [ "$repo_mirror" = "true" ]; then
-				printf "\e[2m⧉ $mirror_interval \e[0m"
+				printf "\e[2m⧉ \e[0m"
+				if [ "$mirror_interval" != "null" ]; then
+					printf "\e[2m%s\e[0m " "$mirror_interval"
+				fi
 			else
 				printf "\e[0;33m WARNING: repo is not MIRROR \e[0m"
 			fi
-			printf "\e[2m%s ⎇ %s (%s)\e[0m " "$(numfmt --to=si $(($repo_size * 1000)))" "$branch_count" "$default_branch"
+
+			printf "\e[2m%s\e[0m " "$(numfmt --to=si $(($repo_size * 1000)))"
+
+			if [ "$branch_count" != "null" ]; then
+				printf "\e[2m⎇ %s\e[0m " "$branch_count"
+			fi
+
+			printf "\e[2m(%s)\e[0m " "$default_branch"
 
 			local branch_resp
 			branch_resp=$(gitea "repos/$GITEA_USER/$repo_name/branches/$default_branch") || bail "Could not retrieve default branch '$default_branch' for existing Gitea repo $repo_name" $?

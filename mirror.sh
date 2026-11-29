@@ -56,7 +56,7 @@ curl_get() {
 
 	local resp
 
-	if [[ -n ${TRACE+x} ]]; then
+	if [[ -n ${MIRROR_TRACE+x} ]]; then
 		resp=$(cat $cache_file 2> /dev/null)
 		if [ $? -eq 0 ]; then
 			>&2 printf "\e[0;35m(cached)\e[0m"
@@ -66,7 +66,8 @@ curl_get() {
 	fi
 
 	resp=$(curl --no-progress-meter --fail "${@:2}" "$url") || exit $?
-	if [[ -n ${TRACE+x} ]]; then
+	if [[ -n ${MIRROR_TRACE+x} ]]; then
+		>&2 printf "\e[0;35m(caching)\e[0m"
 		cat <<< $resp > $cache_file
 	fi
 	cat <<< $resp
@@ -94,7 +95,7 @@ check_program curl
 check_program jq
 
 printf "$INFO Getting user info at Gitea instance \e[0;33m%s\e[0m: " $GITEA
-GITEA_USER_IN=$(gitea "user" | jq --raw-output '.login, .id' ) || bail "Could not find Gitea authenticated user" $?
+GITEA_USER_IN=$(gitea "user" | jq --raw-output '"\(.login) \(.id)"' ) || bail "Could not find Gitea authenticated user" $?
 read GITEA_USER GITEA_UID <<< $GITEA_USER_IN
 printf "\e[1;34m%s (uid %s)\e[0m $TICK\n" $GITEA_USER $GITEA_UID
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
-set -o pipefail
+# https://gist.github.com/mohanpedala/1e2ff5661761d3abd0385e8223e16425#file-bash_strict_mode-md
+set -uo pipefail
 
 # ANSI color codes with examples
 # https://gist.github.com/JBlond/2fea43a3049b38287e5e9cefc87b2124
@@ -23,8 +24,9 @@ trim_text() {
 }
 
 check_envvar() {
-	if [[ -z "$1" ]]; then
-		bail "\$$2" 2
+	local error_message=$2
+	if [[ -z ${!1:+x} ]]; then
+		bail "$error_message" 2
 	fi
 }
 
@@ -68,11 +70,9 @@ github() {
 	echo $resp
 }
 
-check_envvar "$GITEA" "GITEA instance not specified"
-check_envvar "$TOKEN" "TOKEN to authorize Gitea user not specified"
-check_envvar "$PAT" "PAT granting read-only access to GitHub repos not specified"
-
-set -u
+check_envvar GITEA "\$GITEA instance not specified"
+check_envvar TOKEN "\$TOKEN to authorize Gitea user not specified"
+check_envvar PAT "\$PAT granting read-only access to GitHub repos not specified"
 
 check_program curl
 check_program jq

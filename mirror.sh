@@ -13,32 +13,69 @@ bail() {
 	exit $2
 }
 
+trim_text() {
+	local text="$1"
+	if (( ${#text} > 50 )); then
+		printf "%s[..]" "${text:0:45}"
+	else
+		printf "%s" "$text"
+	fi
+}
 
-CURL_VERSION=$(curl --version)
-if [ $? -ne 0 ]; then
-	bail "curl program not found" 1
-fi
-printf "$INFO \e[0;34m%s\e[0m\n" "$(head --lines 1 <<< "$CURL_VERSION")"
+check_envvar() {
+	if [[ -z "$1" ]]; then
+		bail "\$$2" 2
+	fi
+}
 
-JQ_VERSION=$(jq --version)
-if [ $? -ne 0 ]; then
-	bail "jq program not found" 1
-fi
-printf "$INFO \e[0;34m%s\e[0m\n" "$JQ_VERSION"
+check_program() {
+	local program=$1
+	local program_version
+	program_version=$($program --version)
+	if [ $? -ne 0 ]; then
+		bail "$program program not found" 1
+	fi
+	printf "$INFO \e[0;34m%s\e[0m\n" "$(trim_text "$program_version")"
+}
 
-if [[ -z "$GITEA" ]]; then
-	bail "\$GITEA instance not specified" 2
-fi
+github() {
+	local endpoint=$1
 
-if [[ -z "$TOKEN" ]]; then
-	bail "\$TOKEN to authorize Gitea user not specified" 2
-fi
+	local cache_file="github_$endpoint.json"
+	cache_file=${cache_file//\//__}
+	cache_file=${cache_file//\?/__}
+	cache_file=${cache_file//\&/__}
+	cache_file=${cache_file//\=/__}
 
-if [[ -z "$PAT" ]]; then
-	bail "\$PAT granting read-only access to GitHub repos not specified" 2
-fi
+	local resp
+	resp=$(cat $cache_file 2> /dev/null)
+	if [ $? -eq 0 ]; then
+		>&2 printf "\e[0;35m(cached)\e[0m"
+		echo $resp
+		return 0
+	fi
+
+	resp=$(curl --no-progress-meter --fail \
+		--header "Accept: application/vnd.github+json" \
+		--header "Authorization: Bearer $PAT" \
+		--header "X-GitHub-Api-Version: 2026-03-10" \
+		  "https://api.github.com/$endpoint")
+	if [ $? -ne 0 ]; then
+		bail "Could not access GitHub endpoint $endpoint" 4
+	fi
+
+	cat <<< $resp > $cache_file
+	echo $resp
+}
+
+check_envvar "$GITEA" "GITEA instance not specified"
+check_envvar "$TOKEN" "TOKEN to authorize Gitea user not specified"
+check_envvar "$PAT" "PAT granting read-only access to GitHub repos not specified"
 
 set -u
+
+check_program curl
+check_program jq
 
 printf "$INFO Getting user info at Gitea instance \e[0;33m%s\e[0m: " $GITEA
 GITEA_USER_RESP=$(curl --no-progress-meter --fail http://$GITEA/api/v1/user --header "Authorization: token $TOKEN")
@@ -58,39 +95,16 @@ MIRROR_NAMES=$(jq --raw-output '.data[].name' <<< $MIRRORS_RESP)
 printf "\e[1;35m%s repos\e[0m $TICK \e[2m%s\e[0m\n" $(wc -w <<< $MIRROR_NAMES) "$(echo $MIRROR_NAMES)"
 
 printf "$INFO Fetching GitHub authenticated user... "
-GH_USER_RESP=$(curl --no-progress-meter --fail \
-		--header "Accept: application/vnd.github+json" \
-		--header "Authorization: Bearer $PAT" \
-		--header "X-GitHub-Api-Version: 2026-03-10" \
-		  https://api.github.com/user)
-if [ $? -ne 0 ]; then
-	bail "Could not find GitHub authenticated user" 4
-fi
+GH_USER_RESP=$(github "user")
 GH_LOGIN=$(jq --raw-output '.login' <<< $GH_USER_RESP)
 printf "\e[1;34m%s (%s)\e[0m $TICK\n" $GH_LOGIN "$(jq --raw-output '.name' <<< $GH_USER_RESP)"
 
 printf "$INFO Fetching GitHub repos... "
-REPO_RESP=$(curl --no-progress-meter --fail \
-		--header "Accept: application/vnd.github+json" \
-		--header "Authorization: Bearer $PAT" \
-		--header "X-GitHub-Api-Version: 2026-03-10" \
-		"https://api.github.com/user/repos?affiliation=owner&per_page=100")
-if [ $? -ne 0 ]; then
-	bail "Could not find repo list" 4
-fi
-REPOS=$(jq --raw-output '.[].html_url' <<< $REPO_RESP)
+REPOS=$(github "user/repos?affiliation=owner&per_page=100" | jq --raw-output '.[].html_url')
 printf "\e[1;35m%s repos\e[0m $TICK\n" $(wc -w <<< $REPOS)
 
 printf "$INFO Fetching GitHub gists... "
-GIST_RESP=$(curl --no-progress-meter --fail \
-		--header "Accept: application/vnd.github+json" \
-		--header "Authorization: Bearer $PAT" \
-		--header "X-GitHub-Api-Version: 2026-03-10" \
-		"https://api.github.com/gists")
-if [ $? -ne 0 ]; then
-	bail "Could not find gist list" 4
-fi
-GISTS=$(jq --raw-output '.[].html_url' <<< $GIST_RESP)
+GISTS=$(github "gists" | jq --raw-output '.[].html_url')
 printf "\e[1;35m%s gists\e[0m $TICK\n" $(wc -w <<< $GISTS)
 
 
@@ -103,15 +117,6 @@ mirror_repo() {
 		--header 'Content-Type: application/json' \
 		--data '{ "auth_password": "'$PAT'", "auth_username": "'$GH_LOGIN'", "clone_addr": "'$clone_url'.git", "issues": true, "labels": true, "milestones": true, "mirror": true, "private": true, "pull_requests": true, "releases": true, "repo_name": "'$repo_name'", "service": "git", "uid": '$GITEA_UID', "wiki": true }'
 	echo "repo migrated"
-}
-
-trim_msg() {
-	local message="$1"
-	if (( ${#message} > 50 )); then
-		printf "%s[..]" "${message:0:45}"
-	else
-		printf "%s" "$message"
-	fi
 }
 
 check_repos() {
@@ -128,26 +133,34 @@ check_repos() {
 		if [[ $mirrors =~ "$repo.git" ]]; then
 			printf "\e[0;32mmirror migrated\e[0m "
 
-			local default_branch
-			default_branch=$(jq --raw-output --arg name "$repo_name" 'first(.data[] | select(.name == $name)) | .default_branch' <<< $MIRRORS_RESP)
+			local repo_json
+			repo_json=$(jq --raw-output --arg name "$repo_name" 'first(.data[] | select(.name == $name))' <<< $MIRRORS_RESP)
 			if [ $? -ne 0 ]; then
-				bail "Error while trying to find default branch for existing Gitea repo $repo_name" 5
+				bail "Error while trying to find existing Gitea repo $repo_name" 5
 			fi
-			if [[ -z "$default_branch" ]]; then
-				bail "Could not find default branch for existing Gitea repo $repo_name" 5
-			fi
-			printf "\e[2m(%s)\e[0m " "$default_branch"
 
-			local branch_resp=$(curl --no-progress-meter --fail --request GET \
+			read repo_private repo_mirror repo_size branch_count default_branch <<< $(jq --raw-output '.private, .mirror, .size, .branch_count, .default_branch' <<< $repo_json)
+			if [ "$repo_private" = "true" ]; then
+				printf "\e[2m🔒\e[0m"
+			fi
+			if [ "$repo_mirror" = "true" ]; then
+				printf "\e[2m⧉ \e[0m"
+			else
+				printf "\e[0;33m WARNING: repo is not MIRROR \e[0m"
+			fi
+			printf "\e[2m%s ⎇ %s (%s)\e[0m " "$(numfmt --to=si $(($repo_size * 1000)))" "$branch_count" "$default_branch"
+
+			local branch_resp
+			branch_resp=$(curl --no-progress-meter --fail --request GET \
 				--url "http://$GITEA/api/v1/repos/$GITEA_USER/$repo_name/branches/$default_branch" \
 				--header "Authorization: token $TOKEN")
 			if [ $? -ne 0 ]; then
-				bail "Could not retrieve default branch $default_branch for existing repo $repo" 5
+				bail "Could not retrieve default branch '$default_branch' for existing Gitea repo $repo_name" 5
 			fi
 			local commit_sha=$(jq --raw-output '.commit.id' <<< $branch_resp)
 			local commit_message=$(jq --raw-output '.commit.message' <<< $branch_resp | head --lines 1)
 
-			local trimmed_message=$(trim_msg "$commit_message")
+			local trimmed_message=$(trim_text "$commit_message")
 
 			printf "\e[2m%s %s\e[0m $TICK\n" "${commit_sha:0:7}" "$trimmed_message"
 		else

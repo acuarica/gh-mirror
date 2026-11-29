@@ -10,7 +10,7 @@ INFO="\e[1;36m[INFO]\e[0m"
 TICK="\e[1;32m✔︎\e[0m"
 
 bail() {
-	printf "\e[1;31m[ERR] $1 ✗\e[0m\n"
+	>&2 printf "\e[1;31m[ERROR] $1 ✗\e[0m\n"
 	exit $2
 }
 
@@ -26,7 +26,7 @@ trim_text() {
 check_envvar() {
 	local error_message=$2
 	if [[ -z ${!1:+x} ]]; then
-		bail "$error_message" 2
+		bail "$error_message" 1
 	fi
 }
 
@@ -40,34 +40,50 @@ check_program() {
 	printf "$INFO \e[0;34m%s\e[0m\n" "$(trim_text "$program_version")"
 }
 
-github() {
-	local endpoint=$1
+curl_get() {
+	local url=$1
 
-	local cache_file="github_$endpoint.json"
-	cache_file=${cache_file//\//__}
+	local cache_file="$url"
+	cache_file=${cache_file/http:\/\//}
+	cache_file=${cache_file/https:\/\//}
+	cache_file=${cache_file//\//_}
 	cache_file=${cache_file//\?/__}
 	cache_file=${cache_file//\&/__}
-	cache_file=${cache_file//\=/__}
+	cache_file=${cache_file//\=/_}
+	cache_file=${cache_file//:/_}
+	cache_file=${cache_file//\./_}
+	cache_file="$cache_file.json"
 
 	local resp
-	resp=$(cat $cache_file 2> /dev/null)
-	if [ $? -eq 0 ]; then
-		>&2 printf "\e[0;35m(cached)\e[0m"
-		echo $resp
-		return 0
+
+	if [[ -n ${TRACE+x} ]]; then
+		resp=$(cat $cache_file 2> /dev/null)
+		if [ $? -eq 0 ]; then
+			>&2 printf "\e[0;35m(cached)\e[0m"
+			cat <<< $resp
+			return 0
+		fi
 	fi
 
-	resp=$(curl --no-progress-meter --fail \
+	resp=$(curl --no-progress-meter --fail "${@:2}" "$url") || exit $?
+	if [[ -n ${TRACE+x} ]]; then
+		cat <<< $resp > $cache_file
+	fi
+	cat <<< $resp
+}
+
+gitea() {
+	local endpoint=$1
+	curl_get "http://$GITEA/api/v1/$endpoint" \
+		--header "Authorization: token $TOKEN"
+}
+
+github() {
+	local endpoint=$1
+	curl_get "https://api.github.com/$endpoint" \
 		--header "Accept: application/vnd.github+json" \
 		--header "Authorization: Bearer $PAT" \
-		--header "X-GitHub-Api-Version: 2026-03-10" \
-		  "https://api.github.com/$endpoint")
-	if [ $? -ne 0 ]; then
-		bail "Could not access GitHub endpoint $endpoint" 4
-	fi
-
-	cat <<< $resp > $cache_file
-	echo $resp
+		--header "X-GitHub-Api-Version: 2026-03-10"
 }
 
 check_envvar GITEA "\$GITEA instance not specified"
@@ -78,33 +94,26 @@ check_program curl
 check_program jq
 
 printf "$INFO Getting user info at Gitea instance \e[0;33m%s\e[0m: " $GITEA
-GITEA_USER_RESP=$(curl --no-progress-meter --fail http://$GITEA/api/v1/user --header "Authorization: token $TOKEN")
-if [ $? -ne 0 ]; then
-	bail "Could not find authenticated user" 3
-fi
-GITEA_USER="$(jq --raw-output '.login' <<< $GITEA_USER_RESP)"
-GITEA_UID="$(jq --raw-output '.id' <<< $GITEA_USER_RESP)"
+GITEA_USER_IN=$(gitea "user" | jq --raw-output '.login, .id' ) || bail "Could not find Gitea authenticated user" $?
+read GITEA_USER GITEA_UID <<< $GITEA_USER_IN
 printf "\e[1;34m%s (uid %s)\e[0m $TICK\n" $GITEA_USER $GITEA_UID
 
 printf "$INFO Gitea migrated repositories: "
-MIRRORS_RESP=$(curl --no-progress-meter --fail "http://$GITEA/api/v1/repos/search?limit=100" --header "Authorization: token $TOKEN")
-if [ $? -ne 0 ]; then
-	bail "Could not find mirror list" 3
-fi
+MIRRORS_RESP=$(gitea "repos/search?limit=100") || bail "Could not find mirror list" $?
 MIRROR_NAMES=$(jq --raw-output '.data[].name' <<< $MIRRORS_RESP)
 printf "\e[1;35m%s repos\e[0m $TICK \e[2m%s\e[0m\n" $(wc -w <<< $MIRROR_NAMES) "$(echo $MIRROR_NAMES)"
 
 printf "$INFO Fetching GitHub authenticated user... "
-GH_USER_RESP=$(github "user")
-GH_LOGIN=$(jq --raw-output '.login' <<< $GH_USER_RESP)
-printf "\e[1;34m%s (%s)\e[0m $TICK\n" $GH_LOGIN "$(jq --raw-output '.name' <<< $GH_USER_RESP)"
+GH_USER_IN=$(github "user" | jq --raw-output '.login, .name') || bail "Could not retrieve GitHub authenticated user" $?
+read GH_LOGIN GH_NAME <<< $GH_USER_IN
+printf "\e[1;34m%s (%s)\e[0m $TICK\n" $GH_LOGIN "$GH_NAME"
 
 printf "$INFO Fetching GitHub repos... "
-REPOS=$(github "user/repos?affiliation=owner&per_page=100" | jq --raw-output '.[].html_url')
+REPOS=$(github "user/repos?affiliation=owner&per_page=100" | jq --raw-output '.[].html_url') || bail "Could not fetch GitHub repo list" $?
 printf "\e[1;35m%s repos\e[0m $TICK\n" $(wc -w <<< $REPOS)
 
 printf "$INFO Fetching GitHub gists... "
-GISTS=$(github "gists" | jq --raw-output '.[].html_url')
+GISTS=$(github "gists" | jq --raw-output '.[].html_url') || bail "Could not fetch GitHub gist list" $?
 printf "\e[1;35m%s gists\e[0m $TICK\n" $(wc -w <<< $GISTS)
 
 
@@ -139,27 +148,20 @@ check_repos() {
 				bail "Error while trying to find existing Gitea repo $repo_name" 5
 			fi
 
-			read repo_private repo_mirror repo_size branch_count default_branch <<< $(jq --raw-output '.private, .mirror, .size, .branch_count, .default_branch' <<< $repo_json)
+			read repo_private repo_mirror repo_size branch_count default_branch mirror_interval <<< $(jq --raw-output '.private, .mirror, .size, .branch_count, .default_branch, .mirror_interval' <<< $repo_json)
 			if [ "$repo_private" = "true" ]; then
 				printf "\e[2m🔒\e[0m"
 			fi
 			if [ "$repo_mirror" = "true" ]; then
-				printf "\e[2m⧉ \e[0m"
+				printf "\e[2m⧉ $mirror_interval \e[0m"
 			else
 				printf "\e[0;33m WARNING: repo is not MIRROR \e[0m"
 			fi
 			printf "\e[2m%s ⎇ %s (%s)\e[0m " "$(numfmt --to=si $(($repo_size * 1000)))" "$branch_count" "$default_branch"
 
 			local branch_resp
-			branch_resp=$(curl --no-progress-meter --fail --request GET \
-				--url "http://$GITEA/api/v1/repos/$GITEA_USER/$repo_name/branches/$default_branch" \
-				--header "Authorization: token $TOKEN")
-			if [ $? -ne 0 ]; then
-				bail "Could not retrieve default branch '$default_branch' for existing Gitea repo $repo_name" 5
-			fi
-			local commit_sha=$(jq --raw-output '.commit.id' <<< $branch_resp)
-			local commit_message=$(jq --raw-output '.commit.message' <<< $branch_resp | head --lines 1)
-
+			branch_resp=$(gitea "repos/$GITEA_USER/$repo_name/branches/$default_branch") || bail "Could not retrieve default branch '$default_branch' for existing Gitea repo $repo_name" $?
+			read commit_sha commit_message <<< $(jq --raw-output  '.commit.id, .commit.message' <<< $branch_resp)
 			local trimmed_message=$(trim_text "$commit_message")
 
 			printf "\e[2m%s %s\e[0m $TICK\n" "${commit_sha:0:7}" "$trimmed_message"

@@ -23,11 +23,11 @@ trim_text() {
 	fi
 }
 
-check_envvar() {
-	local error_message=$2
+get_envvar() {
 	if [[ -z ${!1:+x} ]]; then
-		bail "$error_message" 1
+		exit 1
 	fi
+	printf "%s" ${!1}
 }
 
 check_program() {
@@ -48,6 +48,7 @@ curl_get() {
 	local cache_dir="${url_noproto%%/*}"
 	cache_dir="${cache_dir//:/__}"
 	cache_dir="${cache_dir//\./_}"
+	cache_dir=".cache/$cache_dir"
 
 	local filename="${url_noproto#*/}"
 	filename=${filename//\//_}
@@ -79,7 +80,7 @@ curl_get() {
 
 gitea() {
 	local endpoint=$1
-	curl_get "http://$GITEA/api/v1/$endpoint" \
+	curl_get "$GITEA/api/v1/$endpoint" \
 		--header "Authorization: token $TOKEN"
 }
 
@@ -91,9 +92,19 @@ github() {
 		--header "X-GitHub-Api-Version: 2026-03-10"
 }
 
-check_envvar GITEA "\$GITEA instance not specified"
-check_envvar TOKEN "\$TOKEN to authorize Gitea user not specified"
-check_envvar PAT "\$PAT granting read-only access to GitHub repos not specified"
+if [ $# -gt 1 ]; then
+	bail "Expected at most 1 positional argument, got $#" 1
+fi
+
+if [ $# -eq 1 ]; then
+	REMOTE="$1_"
+else
+	REMOTE=""
+fi
+
+GITEA=$(get_envvar "${REMOTE}GITEA") || bail "\$${REMOTE}GITEA instance not specified" $?
+TOKEN=$(get_envvar "${REMOTE}TOKEN") || bail "\$${REMOTE}TOKEN to authorize Gitea user not specified" $?
+PAT=$(get_envvar "${REMOTE}PAT") || bail "\$${REMOTE}PAT granting read-only access to GitHub repos not specified" $?
 
 check_program curl
 check_program jq
@@ -126,11 +137,11 @@ mirror_repo() {
 	local clone_url="$1"
 	local repo_name="$(basename $clone_url)"
 	curl --request POST \
-		--url http://$GITEA/api/v1/repos/migrate \
+		--url "$GITEA/api/v1/repos/migrate" \
 		--header "Authorization: token $TOKEN" \
 		--header 'Content-Type: application/json' \
 		--data '{ "auth_password": "'$PAT'", "auth_username": "'$GH_LOGIN'", "clone_addr": "'$clone_url'.git", "issues": true, "labels": true, "milestones": true, "mirror": true, "private": true, "pull_requests": true, "releases": true, "repo_name": "'$repo_name'", "service": "git", "uid": '$GITEA_UID', "wiki": true }'
-	echo "repo migrated"
+	printf "repo migrated $TICK\n"
 }
 
 check_repos() {
@@ -163,7 +174,7 @@ check_repos() {
 					printf "\e[2m%s\e[0m " "$mirror_interval"
 				fi
 			else
-				printf "\e[0;33m WARNING: repo is not MIRROR \e[0m"
+				printf "\e[0;33m WARNING: repo is not a MIRROR \e[0m"
 			fi
 
 			printf "\e[2m%s\e[0m " "$(numfmt --to=si $(($repo_size * 1000)))"
@@ -181,11 +192,11 @@ check_repos() {
 
 			printf "\e[2m%s %s\e[0m $TICK\n" "${commit_sha:0:7}" "$trimmed_message"
 		else
-			printf "not migrated, creating mirror... "
+			printf "\e[0;33mnot migrated, creating mirror...\e[0m "
 			mirror_repo $repo
 		fi
 	done
 }
 
-check_repos "📦" "repos" "$REPOS" "$(jq --raw-output '"https://github.com/acuarica/\(.data[].name).git"' <<< $MIRRORS_RESP)"
-check_repos "📄" "gists" "$GISTS" "$(jq --raw-output '"https://gist.github.com/acuarica/\(.data[].name).git"' <<< $MIRRORS_RESP)"
+check_repos "📦" repos "$REPOS" "$(jq --raw-output '"https://github.com/acuarica/\(.data[].name).git"' <<< $MIRRORS_RESP)"
+check_repos "📄" gists "$GISTS" "$(jq --raw-output '"https://gist.github.com/acuarica/\(.data[].name).git"' <<< $MIRRORS_RESP)"

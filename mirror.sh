@@ -43,16 +43,19 @@ check_program() {
 curl_get() {
 	local url=$1
 
-	local cache_file="$url"
-	cache_file=${cache_file/http:\/\//}
-	cache_file=${cache_file/https:\/\//}
-	cache_file=${cache_file//\//_}
-	cache_file=${cache_file//\?/__}
-	cache_file=${cache_file//\&/__}
-	cache_file=${cache_file//\=/_}
-	cache_file=${cache_file//:/_}
-	cache_file=${cache_file//\./_}
-	cache_file="$cache_file.json"
+	local url_noproto="${url#*://}"
+
+	local cache_dir="${url_noproto%%/*}"
+	cache_dir="${cache_dir//:/__}"
+	cache_dir="${cache_dir//\./_}"
+
+	local filename="${url_noproto#*/}"
+	filename=${filename//\//_}
+	filename=${filename//\?/__}
+	filename=${filename//\&/__}
+	filename=${filename//\=/_}
+
+	local cache_file="$cache_dir/$filename.json"
 
 	local resp
 
@@ -68,6 +71,7 @@ curl_get() {
 	resp=$(curl --no-progress-meter --fail "${@:2}" "$url") || exit $?
 	if [[ -n ${MIRROR_TRACE+x} ]]; then
 		>&2 printf "\e[0;35m(caching)\e[0m"
+		mkdir -p "$cache_dir" || exit $?
 		cat <<< $resp > $cache_file
 	fi
 	cat <<< $resp

@@ -125,12 +125,12 @@ read GH_LOGIN GH_NAME <<< $GH_USER_IN
 printf "\e[1;34m%s (%s)\e[0m $TICK\n" $GH_LOGIN "$GH_NAME"
 
 printf "$INFO Fetching GitHub repos... "
-REPOS=$(github "user/repos?affiliation=owner&per_page=100" | jq --raw-output '.[].html_url') || bail "Could not fetch GitHub repo list" $?
-printf "\e[1;35m%s repos\e[0m $TICK\n" $(wc -w <<< $REPOS)
+REPOS=$(github "user/repos?affiliation=owner&per_page=100" | jq --raw-output '.[] | "\(.html_url) \(.archived)"') || bail "Could not fetch GitHub repo list" $?
+printf "\e[1;35m%s repos\e[0m $TICK\n" $(wc -l <<< "$REPOS")
 
 printf "$INFO Fetching GitHub gists... "
-GISTS=$(github "gists" | jq --raw-output '.[].html_url') || bail "Could not fetch GitHub gist list" $?
-printf "\e[1;35m%s gists\e[0m $TICK\n" $(wc -w <<< $GISTS)
+GISTS=$(github "gists" | jq --raw-output '.[] | "\(.html_url) true"') || bail "Could not fetch GitHub gist list" $?
+printf "\e[1;35m%s gists\e[0m $TICK\n" $(wc -l <<< "$GISTS")
 
 
 mirror_repo() {
@@ -146,15 +146,18 @@ mirror_repo() {
 
 check_repos() {
 	local icon="$1"
-	local label="$2"
-	local repos="$3"
-	local mirrors="$4"
+	local repos="$2"
+	local url_jq_expr="$3"
+
+	local label=$(awk '{print tolower($0)}' <<< $repos)
+	local mirrors=$(jq --raw-output \"$url_jq_expr\"  <<< $MIRRORS_RESP)
 
 	printf "$INFO Checking GitHub $label...\n"
-	for repo in $repos
-	do
+	while read repo archived; do
 		local repo_name="$(basename $repo)"
-		printf "$icon $repo_name: "
+		local archived_label=$([[ $archived = "true" ]] && printf "\e[2m⌸\e[0m" || printf "⚡︎")
+
+		printf "$icon $repo_name $archived_label: "
 		if [[ $mirrors =~ "$repo.git" ]]; then
 			printf "\e[0;32mmirror migrated\e[0m "
 
@@ -195,8 +198,8 @@ check_repos() {
 			printf "\e[0;33mnot migrated, creating mirror...\e[0m "
 			mirror_repo $repo
 		fi
-	done
+	done <<< "${!repos}"
 }
 
-check_repos "📦" repos "$REPOS" "$(jq --raw-output '"https://github.com/acuarica/\(.data[].name).git"' <<< $MIRRORS_RESP)"
-check_repos "📄" gists "$GISTS" "$(jq --raw-output '"https://gist.github.com/acuarica/\(.data[].name).git"' <<< $MIRRORS_RESP)"
+check_repos "📦" REPOS 'https://github.com/acuarica/\(.data[].name).git'
+check_repos "📄" GISTS 'https://gist.github.com/acuarica/\(.data[].name).git'
